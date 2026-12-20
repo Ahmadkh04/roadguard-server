@@ -15,11 +15,15 @@ import { currentUser, requireAdmin } from '../security.js';
 const router = Router();
 router.use('/admin', currentUser, requireAdmin);
 
-// The incident list adds when it was last reported and how many photos it has
+// The incident list adds when it was last reported, its photos and the AI's best result
 const LIST_SQL = `
   SELECT ${INCIDENT_COLUMNS},
          (SELECT max(r.created_at) FROM reports r WHERE r.incident_id = i.id) AS last_report_at,
-         (SELECT count(*) FROM reports r WHERE r.incident_id = i.id AND r.photo_path IS NOT NULL) AS photo_count
+         (SELECT count(*) FROM reports r WHERE r.incident_id = i.id AND r.photo_path IS NOT NULL) AS photo_count,
+         (SELECT r.id FROM reports r WHERE r.incident_id = i.id AND r.photo_path IS NOT NULL
+          ORDER BY r.created_at LIMIT 1) AS photo_report_id,
+         (SELECT v.label FROM ai_verifications v JOIN reports r ON r.id = v.report_id
+          WHERE r.incident_id = i.id ORDER BY v.confidence DESC LIMIT 1) AS ai_label
   FROM incidents i JOIN incident_types t ON t.id = i.type_id
 `;
 
