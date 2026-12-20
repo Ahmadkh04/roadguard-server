@@ -10,7 +10,8 @@ export const isExpoToken = (token) =>
 export async function sendPush(tokens, title, body, data = {}) {
   tokens = tokens.filter(isExpoToken);
   if (!tokens.length) return { sent: 0, failed: 0 };
-  const messages = tokens.map((to) => ({ to, title, body, data, sound: 'default', priority: 'high' }));
+  // channelId "alerts" = the app's high-importance Android channel (pops up on the screen, vibrates)
+  const messages = tokens.map((to) => ({ to, title, body, data, sound: 'default', priority: 'high', channelId: 'alerts' }));
   let tickets;
   try {
     const res = await fetch(settings.expoPushUrl, {
