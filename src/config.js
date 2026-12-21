@@ -43,6 +43,8 @@ export const settings = {
   smtpPort: num('SMTP_PORT', 587),
   smtpUser: str('SMTP_USER', ''),
   smtpPassword: str('SMTP_PASSWORD', ''),
+  brevoApiKey: str('BREVO_API_KEY', ''),          // email through Brevo (HTTPS): works where SMTP is blocked
+  emailFrom: str('EMAIL_FROM', ''),               // the sender address (verified in Brevo)
   smsProvider: str('SMS_PROVIDER', 'none'),        // "none" or "console" (prints SMS in the server window)
   verifyCodeMinutes: num('VERIFY_CODE_MINUTES', 15), // the sign-up email code works for 15 minutes
   expoPushUrl: str('EXPO_PUSH_URL', 'https://exp.host/--/api/v2/push/send'),
@@ -58,7 +60,14 @@ export const settings = {
     ? path.join(SERVER_DIR, 'public')
     : path.join(ROOT, 'web', 'dist')),
 
+  // "brevo", "smtp" (Gmail) or "console" (printed in the server window)
+  get emailProvider() {
+    if (this.brevoApiKey && (this.emailFrom || this.smtpUser)) return 'brevo';
+    if (this.smtpUser && this.smtpPassword && this.smtpPassword !== 'your-app-password') return 'smtp';
+    return 'console';
+  },
+
   get emailEnabled() {
-    return Boolean(this.smtpUser && this.smtpPassword) && this.smtpPassword !== 'your-app-password';
+    return this.emailProvider !== 'console';
   },
 };
