@@ -1,4 +1,4 @@
-// Week 11: routes that avoid dangers.
+// Week 11: routes that avoid dangers, with turn-by-turn directions.
 //
 // 1. Ask OSRM (free OpenStreetMap router) for the fastest route and its alternatives.
 // 2. For each route, PostGIS finds the active dangers whose zone touches the route line.
@@ -54,16 +54,86 @@ export async function geocode(q, near) {
 
 // ---------------- routes ----------------
 
-// points = [[lat, lng], ...]. Returns routes as {coords: [[lat, lng]], distance_m, duration_s}
+// ---------------- turn-by-turn directions ----------------
+
+const ORDINAL = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
+
+// One OSRM step -> an instruction the app can show and speak, e.g. "Turn right onto Hamra Street"
+export function instruction(step) {
+  const m = step.maneuver || {};
+  const type = m.type || 'continue';
+  const mod = m.modifier || 'straight';
+  const name = step.name || step.ref || '';
+  const onto = name ? ` onto ${name}` : '';
+  const dir = mod.replace('uturn', 'U-turn');
+  switch (type) {
+    case 'depart': return name ? `Head out on ${name}` : 'Start driving';
+    case 'arrive': return 'You have arrived';
+    case 'roundabout':
+    case 'rotary':
+    case 'roundabout turn': {
+      const exit = m.exit && ORDINAL[m.exit] ? `take the ${ORDINAL[m.exit]} exit` : 'take the exit';
+      return `At the roundabout, ${exit}${onto}`;
+    }
+    case 'exit roundabout':
+    case 'exit rotary': return `Exit the roundabout${onto}`;
+    case 'merge': return `Merge${mod === 'straight' ? '' : ` ${dir}`}${onto}`;
+    case 'on ramp': return `Take the ramp${onto}`;
+    case 'off ramp': return `Take the exit${onto}`;
+    case 'fork': return `Keep ${dir.includes('left') ? 'left' : 'right'} at the fork${onto}`;
+    case 'end of road': return `At the end of the road, turn ${dir.includes('left') ? 'left' : 'right'}${onto}`;
+    case 'new name':
+    case 'continue':
+      if (mod === 'straight') return `Continue straight${onto}`;
+      if (mod === 'uturn') return 'Make a U-turn';
+      return `Keep ${dir}${onto}`;
+    default:   // turn
+      if (mod === 'uturn') return 'Make a U-turn';
+      if (mod === 'straight') return `Continue straight${onto}`;
+      return `Turn ${dir}${onto}`;
+  }
+}
+
+// All legs' steps as one list. With a via-point (detour) OSRM ends the first leg with "arrive"
+// and starts the second with "depart": those two are not real turns, so they are dropped.
+export function stepsOf(route) {
+  const legs = route.legs || [];
+  const out = [];
+  legs.forEach((leg, li) => {
+    for (const st of leg.steps || []) {
+      const t = st.maneuver?.type;
+      if (t === 'arrive' && li < legs.length - 1) continue;
+      if (t === 'depart' && li > 0) continue;
+      const [lng, lat] = st.maneuver?.location || [0, 0];
+      out.push({
+        type: t,
+        modifier: st.maneuver?.modifier || null,
+        exit: st.maneuver?.exit || null,
+        name: st.name || '',
+        text: instruction(st),
+        distance_m: Math.round(st.distance || 0),   // length of this step (from this maneuver to the next)
+        duration_s: Math.round(st.duration || 0),
+        lat,
+        lng,
+      });
+    }
+  });
+  return out;
+}
+
+// points = [[lat, lng], ...]. Returns routes as {coords: [[lat, lng]], distance_m, duration_s, steps}
 export async function osrm(points, alternatives) {
   const path = points.map(([lat, lng]) => `${lng.toFixed(6)},${lat.toFixed(6)}`).join(';');
-  const params = new URLSearchParams({ overview: 'full', geometries: 'geojson', alternatives: alternatives ? '3' : 'false' });
+  const params = new URLSearchParams({
+    overview: 'full', geometries: 'geojson', steps: 'true', alternatives: alternatives ? '3' : 'false',
+  });
   const data = await getJson(`${settings.osrmUrl}/route/v1/driving/${path}?${params}`, 15000, 'Routing');
   if (data.code !== 'Ok') return [];
   return (data.routes || []).map((rt) => ({
     coords: rt.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
     distance_m: Math.round(rt.distance),
     duration_s: Math.round(rt.duration),
+    steps: stepsOf(rt),
   }));
 }
 
@@ -139,6 +209,7 @@ export async function plan(start, end) {
   const out = (c, kind) => ({
     kind, distance_m: c.distance_m, duration_s: c.duration_s,
     coordinates: c.coords.map(([lat, lng]) => ({ lat, lng })),
+    steps: c.steps || [],
     dangers: c.dangers,
   });
   const routes = [out(fastest, 'fastest')];
