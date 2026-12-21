@@ -44,6 +44,7 @@ export const settings = {
   smtpUser: str('SMTP_USER', ''),
   smtpPassword: str('SMTP_PASSWORD', ''),
   smsProvider: str('SMS_PROVIDER', 'none'),        // "none" or "console" (prints SMS in the server window)
+  verifyCodeMinutes: num('VERIFY_CODE_MINUTES', 15), // the sign-up email code works for 15 minutes
   expoPushUrl: str('EXPO_PUSH_URL', 'https://exp.host/--/api/v2/push/send'),
 
   // Week 11: routes and place search (free OpenStreetMap services, no key needed)

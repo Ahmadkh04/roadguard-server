@@ -11,10 +11,9 @@
 //   email - only high-severity dangers (fire, accident, flood), if SMTP is set in .env
 //   sms   - only high severity, if the driver has a phone number. SMS_PROVIDER=console prints the
 //           SMS in the server window (a real provider such as Twilio costs money: future work)
-import nodemailer from 'nodemailer';
-
 import { settings } from './config.js';
 import { all, one, query } from './db.js';
+import { sendMail } from './mailer.js';
 import { findMatches } from './matching.js';
 import { sendPush } from './push.js';
 
@@ -101,28 +100,13 @@ export async function deliver(fresh) {
   }
 }
 
-export async function sendEmail(to, title, body, m) {
+export function sendEmail(to, title, body, m) {
   const maps = `https://www.google.com/maps/search/?api=1&query=${m.lat},${m.lng}`;
-  try {
-    const transport = nodemailer.createTransport({
-      host: settings.smtpHost,
-      port: settings.smtpPort,
-      secure: settings.smtpPort === 465,
-      requireTLS: settings.smtpPort !== 465,
-      auth: { user: settings.smtpUser, pass: settings.smtpPassword },
-      connectionTimeout: 15000,
-    });
-    await transport.sendMail({
-      from: settings.smtpUser,
-      to,
-      subject: title.replace('⚠ ', 'RoadGuard: '),
-      text: `${title}\n\n${body}\n\nLocation: ${maps}\n\nRoadGuard AI`,
-    });
-    return true;
-  } catch (e) {
-    console.error(`Email to ${to} failed:`, e.message);
-    return false;
-  }
+  return sendMail({
+    to,
+    subject: title.replace('⚠ ', 'RoadGuard: '),
+    text: `${title}\n\n${body}\n\nLocation: ${maps}\n\nRoadGuard AI`,
+  });
 }
 
 export function sendSms(phone, textMsg) {
